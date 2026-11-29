@@ -7,7 +7,7 @@
 </h1>
 
 <p align="center">
-  为键盘工作者设计的单词记忆与英语肌肉记忆锻炼软件  VSCode 摸🐟版
+  A word-memorization and English muscle-memory training app for keyboard workers — the VSCode slacking-off edition 🐟
 </p>
 <p align="center">
   <a href="https://github.com/Kaiyiwing/qwerty-learner-vscode/blob/master/LICENSE"><img src="https://img.shields.io/github/license/KaiyiWing/qwerty-learner-vscode" alt="License"></a>
@@ -19,83 +19,83 @@
 <img  src="docs/Screenshot.png"/>
 </div>
 
-## 💡 演示
+## 💡 Demo
 
 <div align=center>
 <img  src="docs/typing.gif"/>
 </div>
 
-## 📸 安装
+## 📸 Install
 
 [VSCode Plugin Market](https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner)
 
 <br/>
 
-本项目为 [Qwerty Learner](https://github.com/Kaiyiwing/qwerty-learner) 的 VSCode 插件版本，访问原始项目获得更好的体验。
+This project is the VSCode extension version of [Qwerty Learner](https://github.com/Kaiyiwing/qwerty-learner); visit the original project for a better experience.
 
-## ✨ 实现原理
+## ✨ How it works
 
-因为 VSC 没有提供对 Keypress 的回调，所以实现上使用了较为取巧的方式，监听用户当前输入文档的改变，然后删除用户输入。 用户可以在任意代码、文档页面开启软件进行英语打字练习，插件会自动删除用户输入的文字，不会对文档内容造成影响。
+Since VSC does not provide a Keypress callback, the implementation takes a somewhat clever approach: it listens for changes to the document the user is currently typing in, then deletes what the user typed. You can start the app on any code or document page to practice English typing; the extension automatically deletes the text you type, so it does not affect the document's content.
 
-目前存在的 Bug，在用户输入速度较快(特别是同时按下多个键)时，可能会导致删除不完全，用户自行删除输入即可。
+Known bug: when the user types quickly (especially pressing multiple keys at once), deletion may be incomplete — just delete the leftover input yourself.
 
-## 🎛 使用说明
+## 🎛 Usage
 
-### 一键启动
+### One-click start
 
 **Mac** `Control + Shift + Q`
 
 **Win** `Shift + Alt + Q`
 
-可以在任意文档中使用快捷键启动，启动后插件将屏蔽用户对文档的输入，只需关注状态栏上的单词即可。
+You can start it with the shortcut in any document. Once started, the extension blocks your input to the document; just focus on the word in the status bar.
 
-**⚠️ 切记需关闭中文输入法**，目前插件在开启中文输入法会有 Bug，待修复
+**⚠️ Remember to turn off the Chinese input method** — there is currently a bug when the Chinese input method is enabled, which will be fixed later.
 
-### 章节、词典选择
+### Selecting chapters and dictionaries
 
-打开 VSCode 命令面板，通过 “Qwerty” 前缀过滤，即可发现插件内置的命令。
+Open the VSCode command palette and filter by the "Qwerty" prefix to find the extension's built-in commands.
 
 <div align=center>
 <img  src="docs/command.png"/>
 </div>
 
-- Change Chapter 可以切换章节
-- Change Dictionary 可以切换字典
-- Start/Pause 可以开关插件，功能等价于一键启动快捷键
-- Toggle Word Visibility 切换是否展示单词（默写模式）
-- Toggle Read Only Mode 开关只读模式
-- Toggle Chapter Cycle Mode 章节循环模式
+- Change Chapter — switch chapters
+- Change Dictionary — switch dictionaries
+- Start/Pause — toggle the extension on/off; equivalent to the one-click start shortcut
+- Toggle Word Visibility — toggle whether the word is shown (dictation mode)
+- Toggle Read Only Mode — toggle read-only mode
+- Toggle Chapter Cycle Mode — chapter cycle mode
 
-命令面板快捷键  
+Command palette shortcut  
 Mac: `cmd + shift + p`  
 Win: `ctrl + shift + p`
 
-### 快捷配置
+### Quick configuration
 
-这里列出了用于启用/禁用章节循环模式的快捷键配置。章节循环模式默认情况下是禁用的。
+Here are the shortcut configurations for enabling/disabling chapter cycle mode. Chapter cycle mode is disabled by default.
 
-- **Mac**: 使用键盘快捷键 `Control + Shift + C` 可以启用/禁用章节循环模式。
-- **Win**: 使用键盘快捷键 `Shift + Alt + C` 可以启用/禁用章节循环模式。
+- **Mac**: use `Control + Shift + C` to enable/disable chapter cycle mode.
+- **Win**: use `Shift + Alt + C` to enable/disable chapter cycle mode.
 
-### 进阶配置
+### Advanced configuration
 
-可以在设置面板查找关键字 “Qwerty” 修改设置
+Search for the keyword "Qwerty" in the settings panel to modify settings.
 
 ```json
 "qwerty-learner.highlightWrongColor": {
   "type": "string",
   "default": "#EE3D11",
-  "description": "输入错误时单词的颜色"
+  "description": "Color of the word when input is wrong"
 },
 "qwerty-learner.highlightWrongDelay": {
   "type": "number",
   "default": 400,
-  "description": "输入错误时清空输入的延迟时间"
+  "description": "Delay before clearing input on error"
 },
 "qwerty-learner.keySound": {
   "type": "boolean",
   "default": true,
-  "description": "是否开启键盘音"
+  "description": "Whether to enable key sounds"
 },
 "qwerty-learner.phonetic": {
   "type": "string",
@@ -105,26 +105,26 @@ Win: `ctrl + shift + p`
     "close"
   ],
   "default": "close",
-  "description": "是否开启音标"
+  "description": "Whether to show phonetics"
 },
 "qwerty-learner.chapterLength": {
   "type": "integer",
   "default": 20,
   "minimum": 1,
   "maximum": 100,
-  "description": "每个章节包含的单词数量"
+  "description": "Number of words per chapter"
 },
 "qwerty-learner.wordExerciseTime": {
   "type": "integer",
   "default": 1,
   "minimum": 1,
   "maximum": 100,
-  "description": "每个单词的练习次数"
+  "description": "Number of practice repetitions per word"
 },
 "qwerty-learner.readOnlyInterval": {
   "type": "number",
   "default": 5000,
-  "description": "只读模式中单词切换间隔时间(ms)"
+  "description": "Word switching interval in read-only mode (ms)"
 },
 "qwerty-learner.voiceType": {
   "type": "string",
@@ -134,7 +134,7 @@ Win: `ctrl + shift + p`
     "close"
   ],
   "default": "us",
-  "description": "是否开启发音"
+  "description": "Whether to enable pronunciation"
 },
 "qwerty-learner.placeholder": {
   "type": "string",
@@ -145,34 +145,34 @@ Win: `ctrl + shift + p`
     ""
   ],
   "default": "-",
-  "description": "未输入时的占位符，空表示无占位符（仅当wordVisibility === true时生效）"
+  "description": "Placeholder when nothing is typed; empty means no placeholder (only effective when wordVisibility === true)"
 },
 "qwerty-learner.random": {
   "type": "boolean",
   "default": false,
-  "description": "是否章节内单词顺序随机"
+  "description": "Whether to randomize word order within a chapter"
 },
 "qwerty-learner.chapterCycle": {
   "type": "boolean",
   "default": false,
-  "description": "是否章节循环"
+  "description": "Whether to cycle chapters"
 }
 ```
 
-## 📕 词库列表
+## 📕 Dictionary list
 
 - CET-4
 - CET-6
 - GMAT
 - GRE
 - IELTS
-- 考研
-- 专四
-- 专八
-- 高考 3500 词
+- Postgraduate Entrance Exam (考研)
+- TEM-4 (专四)
+- TEM-8 (专八)
+- Gaokao 3500 Words (高考 3500 词)
 - SAT
 - TOEFL
-- 商务英语
+- Business English (商务英语)
 - BEC
 - Coder Dict
 - JS: Array
@@ -201,10 +201,10 @@ Win: `ctrl + shift + p`
 - Java: StringBuffer
 - Linux
 - C#: List API
-- 新概念英语-1
-- 新概念英语-2
-- 新概念英语-3
-- 新概念英语-4
+- New Concept English 1 (新概念英语-1)
+- New Concept English 2 (新概念英语-2)
+- New Concept English 3 (新概念英语-3)
+- New Concept English 4 (新概念英语-4)
 - SAT en-en
 - Essential Words
 - Essential Words
