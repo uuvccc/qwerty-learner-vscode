@@ -1,10 +1,3 @@
-export type DictPickItem = {
-  label: string
-  path: string
-  key: string
-  detail: string
-}
-
 export type Word = {
   name: string
   trans: string[]

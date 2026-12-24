@@ -1,12 +1,13 @@
 import { DictionaryResource } from '@/typings'
 import { VoiceType } from './../typings/index'
-import { idDictionaryMap } from './../resource/dictionary'
-import { compareWord, getConfig, getDictFile } from '.'
+import { compareWord, getConfig } from '.'
 import * as vscode from 'vscode'
 import { Word } from '@/typings'
+import { DictionaryCatalog } from '../dictionaries/DictionaryCatalog'
 
 export default class PluginState {
   private _globalState: vscode.Memento
+  private readonly catalog: DictionaryCatalog
 
   private _dictKey: string
   private dictWords: Word[]
@@ -37,34 +38,40 @@ export default class PluginState {
     dictKey: string
   }
 
-  constructor(context: vscode.ExtensionContext) {
+  constructor(context: vscode.ExtensionContext, catalog: DictionaryCatalog) {
+    this.catalog = catalog
     const globalState = context.globalState
     this._globalState = globalState
     globalState.setKeysForSync(['chapter', 'dictKey'])
 
-    this._dictKey = globalState.get('dictKey', 'cet4')
-    this.dict = idDictionaryMap[this._dictKey]
-    this.dictWords = []
-    this.hideDictName = false
-    this.loadDict()
-
+    const savedDictKey = globalState.get('dictKey', 'cet4')
+    const initialDictionary = this.catalog.loadWithFallback(savedDictKey)
+    this._dictKey = initialDictionary.dict.id
+    this.dict = initialDictionary.dict
+    this.dictWords = initialDictionary.words
     this._order = globalState.get('order', 0)
     this._chapter = globalState.get('chapter', 0)
+    if (initialDictionary.fellBack) {
+      this._order = 0
+      this._chapter = 0
+      globalState.update('dictKey', this._dictKey)
+      globalState.update('chapter', this._chapter)
+      globalState.update('order', this._order)
+      vscode.window.showWarningMessage('上次使用的词典不可用，已回退到 CET-4。')
+    }
+
+    this.hideDictName = false
     this.isStart = false
     this.hasWrong = false
     this.curInput = ''
     this.currentExerciseCount = 0
-
     this.chapterLength = getConfig('chapterLength')
     this._readOnlyMode = false
     this.readOnlyIntervalId = null
-    this.placeholder = getConfig('placeholder') // 用于控制word不可见时，inputBar中是否出现占位符及样式
+    this.placeholder = getConfig('placeholder')
     this.chapterCycleMode = false
-
     this._wordVisibility = globalState.get('wordVisibility', true)
-
     this.voiceLock = false
-
     this.translationVisible = true
     this._wordList = {
       wordList: [],
@@ -96,13 +103,14 @@ export default class PluginState {
     return this._dictKey
   }
   set dictKey(value: string) {
+    const loaded = this.catalog.load(value)
     this.order = 0
     this.currentExerciseCount = 0
     this.chapter = 0
     this._dictKey = value
-    this.dict = idDictionaryMap[this._dictKey]
+    this.dict = loaded.dict
+    this.dictWords = loaded.words
     this._globalState.update('dictKey', this._dictKey)
-    this.loadDict()
   }
 
   get wordExerciseTime(): number {
@@ -229,7 +237,7 @@ export default class PluginState {
   toggleTranslation() {
     this.translationVisible = !this.translationVisible
   }
-  // 状态栏最大显示长度，超出时以输入位置为中心滚动显示
+  // 练习文本最大显示长度，超出时以输入位置为中心滚动显示
   static readonly MAX_DISPLAY_LENGTH = 50
 
   private _windowText(full: string, cursorPos: number): string {
@@ -301,9 +309,5 @@ export default class PluginState {
         break
     }
     return phonetic
-  }
-
-  private loadDict() {
-    this.dictWords = getDictFile(this.dict.url)
   }
 }

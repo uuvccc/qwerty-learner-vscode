@@ -1,6 +1,4 @@
 import * as vscode from 'vscode'
-import path from 'path'
-import fs from 'fs'
 
 /**
  * 错误返回错误索引，正确返回-2，未完成输入且无错误返回-1
@@ -20,9 +18,4 @@ export function compareWord(word: string, input: string) {
 
 export function getConfig(key: string) {
   return vscode.workspace.getConfiguration('qwerty-learner-plus')[key]
-}
-
-export function getDictFile(dictPath: string) {
-  const filePath = path.join(__dirname, '..', 'assets/dicts', dictPath)
-  return JSON.parse(fs.readFileSync(filePath, 'utf8'))
 }

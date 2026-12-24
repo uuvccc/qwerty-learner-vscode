@@ -1,11 +1,14 @@
-import { dictionaries } from './resource/dictionary'
-import { DictPickItem } from './typings/index'
 import * as vscode from 'vscode'
+import path from 'path'
 import { range } from 'lodash'
 import { getConfig } from './utils'
 import { soundPlayer } from './sound'
 import { voicePlayer } from './resource/voice'
 import PluginState from './utils/PluginState'
+import EditorPracticeView from './editor/EditorPracticeView'
+import { CustomDictionaryStore } from './dictionaries/CustomDictionaryStore'
+import { DictionaryCatalog } from './dictionaries/DictionaryCatalog'
+import { parseDictionary } from './dictionaries/parser'
 
 const PLAY_VOICE_COMMAND = 'qwerty-learner-plus.playVoice'
 const PREV_WORD_COMMAND = 'qwerty-learner-plus.prevWord'
@@ -13,30 +16,31 @@ const NEXT_WORD_COMMAND = 'qwerty-learner-plus.nextWord'
 const TOGGLE_TRANSLATION_COMMAND = 'qwerty-learner-plus.toggleTranslation'
 const TOGGLE_DIC_NAME_COMMAND = 'qwerty-learner-plus.toggleDicName'
 
-export function activate(context: vscode.ExtensionContext) {
-  const pluginState = new PluginState(context)
+type DictionaryPickItem = vscode.QuickPickItem & {
+  action?: 'import'
+  dictionaryId?: string
+}
 
-  const wordBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -100)
-  const inputBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -101)
-  const playVoiceBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -102)
-  const translationBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -103)
-  const prevWord = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -104)
-  const nextWord = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -105)
-  prevWord.text = '<'
-  prevWord.tooltip = '切换上一个单词'
-  prevWord.command = PREV_WORD_COMMAND
-  nextWord.text = '>'
-  nextWord.tooltip = '切换下一个单词'
-  nextWord.command = NEXT_WORD_COMMAND
-  playVoiceBar.command = PLAY_VOICE_COMMAND
-  playVoiceBar.tooltip = '播放发音'
-  translationBar.tooltip = '显示/隐藏中文翻译'
-  translationBar.command = TOGGLE_TRANSLATION_COMMAND
-  wordBar.command = TOGGLE_DIC_NAME_COMMAND
-  wordBar.tooltip = '隐藏/显示字典名称'
+let editorPracticeView: EditorPracticeView | undefined
+
+export function deactivate() {
+  return editorPracticeView?.hide()
+}
+
+export function activate(context: vscode.ExtensionContext) {
+  const customDictionaryStore = new CustomDictionaryStore(context.globalStorageUri.fsPath)
+  const dictionaryCatalog = new DictionaryCatalog(customDictionaryStore, path.join(context.extensionPath, 'assets', 'dicts'))
+  const pluginState = new PluginState(context, dictionaryCatalog)
+  if (customDictionaryStore.initializationError) {
+    vscode.window.showWarningMessage(customDictionaryStore.initializationError)
+  }
+
+  const practiceView = new EditorPracticeView()
+  editorPracticeView = practiceView
 
   vscode.workspace.onDidChangeTextDocument((e) => {
-    if (!pluginState.isStart) {
+    practiceView.noteDocumentChange(e.document)
+    if (practiceView.isInternalEdit || !pluginState.isStart) {
       return
     }
 
@@ -65,37 +69,70 @@ export function activate(context: vscode.ExtensionContext) {
     }
     soundPlayer('click')
     // 多字符插入（如自动闭合的引号）只取第一个字符作为实际输入
-    inputBar.text = pluginState.getCurrentInputBarContent(text[0])
-    // 长句时目标文本随输入进度滚动
-    wordBar.text = pluginState.getInitialWordBarContent()
-
+    const inputContent = pluginState.getCurrentInputBarContent(text[0])
     const compareResult = pluginState.compareResult
     if (compareResult === -2) {
       // 用户完成单词输入
       soundPlayer('success')
       pluginState.finishWord()
-      initializeBar()
+      initializePractice()
     } else if (compareResult >= 0) {
+      renderPractice(inputContent, pluginState.highlightWrongColor)
       pluginState.wrongInput()
-      inputBar.color = pluginState.highlightWrongColor
       soundPlayer('wrong')
       setTimeout(() => {
         pluginState.clearWrong()
-        inputBar.color = undefined
-        initializeBar()
+        initializePractice()
       }, pluginState.highlightWrongDelay)
+    } else {
+      renderPractice(inputContent)
     }
   })
 
   vscode.workspace.onDidChangeConfiguration((event) => {
     if (event.affectsConfiguration('qwerty-learner-plus.placeholder')) {
       pluginState.placeholder = getConfig('placeholder')
-      initializeBar()
+      initializePractice()
     }
 
     if (event.affectsConfiguration('qwerty-learner-plus.chapterLength')) {
       pluginState.chapterLength = getConfig('chapterLength')
-      initializeBar()
+      initializePractice()
+    }
+  })
+
+  vscode.window.onDidChangeActiveTextEditor((editor) => {
+    if (!pluginState.isStart) {
+      return
+    }
+    if (!editor) {
+      void practiceView.hide()
+      return
+    }
+    renderPractice()
+  })
+
+  vscode.window.onDidChangeTextEditorSelection((event) => {
+    if (pluginState.isStart) {
+      void practiceView.handleSelectionChange(event)
+    }
+  })
+
+  vscode.workspace.onWillSaveTextDocument((event) => {
+    if (pluginState.isStart) {
+      event.waitUntil(practiceView.beforeSave(event.document))
+    }
+  })
+
+  vscode.workspace.onDidSaveTextDocument((document) => {
+    if (pluginState.isStart) {
+      void practiceView.afterSave(document)
+    }
+  })
+
+  vscode.workspace.onDidCloseTextDocument((document) => {
+    if (pluginState.isStart && practiceView.containsDocument(document)) {
+      void practiceView.hide()
     }
   })
 
@@ -104,25 +141,19 @@ export function activate(context: vscode.ExtensionContext) {
     ...[
       vscode.commands.registerCommand('qwerty-learner-plus.start', () => {
         pluginState.isStart = !pluginState.isStart
+        if (pluginState.isStart && !vscode.window.activeTextEditor) {
+          pluginState.isStart = false
+          vscode.window.showWarningMessage('请先打开一个文本编辑器，再开始打字练习。')
+          return
+        }
         if (pluginState.isStart) {
-          initializeBar()
-          wordBar.show()
-          inputBar.show()
-          playVoiceBar.show()
-          prevWord.show()
-          nextWord.show()
-          translationBar.show()
+          initializePractice()
           if (pluginState.readOnlyMode) {
             setUpReadOnlyInterval()
           }
         } else {
-          wordBar.hide()
-          inputBar.hide()
-          playVoiceBar.hide()
-          prevWord.hide()
-          nextWord.hide()
-          translationBar.hide()
           removeReadOnlyInterval()
+          void practiceView.hide()
         }
       }),
       vscode.commands.registerCommand('qwerty-learner-plus.changeChapter', async () => {
@@ -132,23 +163,14 @@ export function activate(context: vscode.ExtensionContext) {
         )
         if (inputChapter !== undefined) {
           pluginState.chapter = parseInt(inputChapter) - 1
-          initializeBar()
+          initializePractice()
         }
       }),
-      vscode.commands.registerCommand('qwerty-learner-plus.changeDict', async () => {
-        const dictList: DictPickItem[] = []
-        dictionaries.forEach((dict) => {
-          dictList.push({ label: dict.name, path: dict.url, detail: dict.description, key: dict.id })
-        })
-        const inputDict = await vscode.window.showQuickPick(dictList, { placeHolder: `当前字典: ${pluginState.dict.name}` })
-        if (inputDict !== undefined) {
-          pluginState.dictKey = inputDict.key
-          initializeBar()
-        }
-      }),
+      vscode.commands.registerCommand('qwerty-learner-plus.changeDict', showDictionaryPicker),
+      vscode.commands.registerCommand('qwerty-learner-plus.importDictionary', importDictionary),
       vscode.commands.registerCommand('qwerty-learner-plus.toggleWordVisibility', () => {
         pluginState.wordVisibility = !pluginState.wordVisibility
-        initializeBar()
+        initializePractice()
       }),
       vscode.commands.registerCommand('qwerty-learner-plus.toggleReadOnlyMode', () => {
         pluginState.readOnlyMode = !pluginState.readOnlyMode
@@ -161,19 +183,19 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand(PLAY_VOICE_COMMAND, playVoice),
       vscode.commands.registerCommand(TOGGLE_TRANSLATION_COMMAND, () => {
         pluginState.toggleTranslation()
-        initializeBar()
+        initializePractice()
       }),
       vscode.commands.registerCommand(TOGGLE_DIC_NAME_COMMAND, () => {
         pluginState.toggleDictName()
-        wordBar.text = pluginState.getInitialWordBarContent()
+        renderPractice()
       }),
       vscode.commands.registerCommand(PREV_WORD_COMMAND, () => {
         pluginState.prevWord()
-        initializeBar()
+        initializePractice()
       }),
       vscode.commands.registerCommand(NEXT_WORD_COMMAND, () => {
         pluginState.nextWord()
-        initializeBar()
+        initializePractice()
       }),
       vscode.commands.registerCommand('qwerty-learner-plus.toggleChapterCycleMode', () => {
         pluginState.chapterCycleMode = !pluginState.chapterCycleMode
@@ -183,14 +205,168 @@ export function activate(context: vscode.ExtensionContext) {
           vscode.window.showInformationMessage('章节循环模式已关闭')
         }
       }),
+      vscode.languages.registerHoverProvider('*', {
+        provideHover(document, position) {
+          const hoverRange = practiceView.getHoverRange(document, position)
+          if (!hoverRange) {
+            return undefined
+          }
+          const actions = new vscode.MarkdownString(
+            `[上一词](command:${PREV_WORD_COMMAND})  |  [播放发音](command:${PLAY_VOICE_COMMAND})  |  ` +
+              `[下一词](command:${NEXT_WORD_COMMAND})\n\n[显示/隐藏翻译](command:${TOGGLE_TRANSLATION_COMMAND})  |  ` +
+              `[显示/隐藏词典名](command:${TOGGLE_DIC_NAME_COMMAND})`,
+          )
+          actions.isTrusted = true
+          return new vscode.Hover(actions, hoverRange)
+        },
+      }),
     ],
   )
 
-  function initializeBar() {
-    setUpWordBar()
-    setUpPlayVoiceBar()
-    setUpTranslationBar()
-    setUpInputBar()
+  function errorMessage(error: unknown) {
+    return error instanceof Error ? error.message : String(error)
+  }
+
+  async function importDictionary() {
+    try {
+      const selected = await vscode.window.showOpenDialog({
+        canSelectFiles: true,
+        canSelectFolders: false,
+        canSelectMany: false,
+        openLabel: '导入词典',
+        filters: { 词典文件: ['json', 'txt', 'csv'] },
+      })
+      if (!selected || selected.length === 0) {
+        return
+      }
+
+      const uri = selected[0]
+      const fileName = path.basename(uri.fsPath)
+      const content = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8')
+      const words = parseDictionary(content, fileName)
+      const defaultName = path.basename(fileName, path.extname(fileName))
+      const inputName = await vscode.window.showInputBox({
+        prompt: '请输入词典名称',
+        value: defaultName,
+        validateInput: (value) => (value.trim() === '' ? '词典名称不能为空' : null),
+      })
+      if (inputName === undefined) {
+        return
+      }
+
+      const reservedNames = dictionaryCatalog.list().map((dictionary) => dictionary.name)
+      const dictionary = customDictionaryStore.add(inputName, words, reservedNames)
+      try {
+        pluginState.dictKey = dictionary.id
+      } catch (error) {
+        customDictionaryStore.remove(dictionary.id)
+        throw error
+      }
+      initializePractice()
+      vscode.window.showInformationMessage(`已导入“${dictionary.name}”，共 ${words.length} 个词条。`)
+    } catch (error) {
+      vscode.window.showErrorMessage(`导入词典失败：${errorMessage(error)}`)
+    }
+  }
+
+  function showDictionaryPicker() {
+    const quickPick = vscode.window.createQuickPick<DictionaryPickItem>()
+    quickPick.placeholder = `当前词典：${pluginState.dict.name}`
+    quickPick.matchOnDescription = true
+    quickPick.matchOnDetail = true
+
+    const importItem: DictionaryPickItem = { label: '$(add) 导入词典…', action: 'import', alwaysShow: true }
+    const dictionaryItems = dictionaryCatalog.list().map((dictionary): DictionaryPickItem => {
+      const custom = customDictionaryStore.get(dictionary.id)
+      return {
+        label: dictionary.name,
+        description: custom ? `自定义 · ${dictionary.length} 词` : `${dictionary.length} 词`,
+        detail: dictionary.description,
+        dictionaryId: dictionary.id,
+        buttons: custom ? [{ iconPath: new vscode.ThemeIcon('trash'), tooltip: '删除自定义词典' }] : [],
+      }
+    })
+    quickPick.items = [importItem].concat(dictionaryItems)
+
+    quickPick.onDidAccept(async () => {
+      const selected = quickPick.selectedItems[0]
+      quickPick.hide()
+      if (!selected) {
+        return
+      }
+      if (selected.action === 'import') {
+        await importDictionary()
+        return
+      }
+      if (selected.dictionaryId) {
+        try {
+          pluginState.dictKey = selected.dictionaryId
+          initializePractice()
+        } catch (error) {
+          vscode.window.showErrorMessage(`切换词典失败：${errorMessage(error)}`)
+        }
+      }
+    })
+
+    quickPick.onDidTriggerItemButton(async (event) => {
+      const id = event.item.dictionaryId
+      if (!id || !customDictionaryStore.get(id)) {
+        return
+      }
+      quickPick.hide()
+      await removeCustomDictionary(id)
+    })
+    quickPick.onDidHide(() => quickPick.dispose())
+    quickPick.show()
+  }
+
+  async function removeCustomDictionary(id: string) {
+    const dictionary = customDictionaryStore.get(id)
+    if (!dictionary) {
+      return
+    }
+    const confirmed = await vscode.window.showWarningMessage(
+      `确定删除自定义词典“${dictionary.name}”吗？`,
+      { modal: true, detail: '只会删除扩展保存的副本，不会修改源文件。' },
+      '删除',
+    )
+    if (confirmed !== '删除') {
+      return
+    }
+
+    const wasCurrent = pluginState.dictKey === id
+    try {
+      if (wasCurrent) {
+        pluginState.dictKey = 'cet4'
+      }
+      customDictionaryStore.remove(id)
+      if (wasCurrent) {
+        initializePractice()
+      }
+      vscode.window.showInformationMessage(`已删除自定义词典“${dictionary.name}”。`)
+    } catch (error) {
+      vscode.window.showErrorMessage(`删除词典失败：${errorMessage(error)}`)
+    }
+  }
+
+  function initializePractice() {
+    renderPractice()
+    playVoice()
+  }
+  function renderPractice(input = pluginState.getInitialInputBarContent(), errorColor?: string) {
+    if (!pluginState.isStart) {
+      return
+    }
+    const translation = pluginState.getInitialTranslationBarContent()
+    void practiceView.update(
+      {
+        word: pluginState.getInitialWordBarContent(),
+        input,
+        phonetic: pluginState.getInitialPlayVoiceBarContent(),
+        translation: translation === '$(eye)' ? '[显示翻译]' : translation,
+      },
+      errorColor,
+    )
   }
   function playVoice() {
     if (pluginState.shouldPlayVoice) {
@@ -200,25 +376,12 @@ export function activate(context: vscode.ExtensionContext) {
       })
     }
   }
-  function setUpWordBar() {
-    wordBar.text = pluginState.getInitialWordBarContent()
-    playVoice()
-  }
-  function setUpPlayVoiceBar() {
-    playVoiceBar.text = pluginState.getInitialPlayVoiceBarContent()
-  }
-  function setUpTranslationBar() {
-    translationBar.text = pluginState.getInitialTranslationBarContent()
-  }
-  function setUpInputBar() {
-    inputBar.text = pluginState.getInitialInputBarContent()
-  }
 
   function setUpReadOnlyInterval() {
     if (!pluginState.readOnlyIntervalId) {
       pluginState.readOnlyIntervalId = setInterval(() => {
         pluginState.finishWord()
-        initializeBar()
+        initializePractice()
       }, pluginState.readOnlyInterval)
     }
   }
