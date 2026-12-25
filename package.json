@@ -2,7 +2,7 @@
   "name": "qwerty-learner-plus",
   "displayName": "Qwerty Learner Plus",
   "description": "为 Coder 设计的单词记忆与英语肌肉记忆锻炼软件 摸🐟版",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "kaiyi",
   "icon": "docs/logo.png",
   "engines": {
@@ -75,8 +75,73 @@
       {
         "command": "qwerty-learner-plus.toggleChapterCycleMode",
         "title": "Qwerty Learner Plus Change chapter Cycle Mode"
+      },
+      {
+        "command": "qwerty-learner-plus.prevWord",
+        "title": "Qwerty Learner Plus Previous Word",
+        "icon": "$(chevron-left)"
+      },
+      {
+        "command": "qwerty-learner-plus.nextWord",
+        "title": "Qwerty Learner Plus Next Word",
+        "icon": "$(chevron-right)"
+      },
+      {
+        "command": "qwerty-learner-plus.playVoice",
+        "title": "Qwerty Learner Plus Play Voice",
+        "icon": "$(unmute)"
+      },
+      {
+        "command": "qwerty-learner-plus.toggleTranslation",
+        "title": "Qwerty Learner Plus Toggle Translation",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "qwerty-learner-plus.toggleDicName",
+        "title": "Qwerty Learner Plus Toggle Dictionary Name",
+        "icon": "$(book)"
+      },
+      {
+        "command": "qwerty-learner-plus.togglePracticeText",
+        "title": "Qwerty Learner Plus 显示/隐藏练习文本"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "qwerty-learner-plus.togglePracticeText",
+          "when": "qwertyLearnerPracticeRunning",
+          "group": "z_commands"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "qwerty-learner-plus.prevWord",
+          "when": "qwertyLearnerPracticeRunning",
+          "group": "navigation@1"
+        },
+        {
+          "command": "qwerty-learner-plus.playVoice",
+          "when": "qwertyLearnerPracticeRunning",
+          "group": "navigation@2"
+        },
+        {
+          "command": "qwerty-learner-plus.nextWord",
+          "when": "qwertyLearnerPracticeRunning",
+          "group": "navigation@3"
+        },
+        {
+          "command": "qwerty-learner-plus.toggleTranslation",
+          "when": "qwertyLearnerPracticeRunning",
+          "group": "navigation@4"
+        },
+        {
+          "command": "qwerty-learner-plus.toggleDicName",
+          "when": "qwertyLearnerPracticeRunning",
+          "group": "navigation@5"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "qwerty-learner-plus.start",

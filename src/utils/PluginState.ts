@@ -278,8 +278,7 @@ export default class PluginState {
     return content
   }
   getInitialTranslationBarContent() {
-    const content = this.translationVisible ? '$(eye)' : this.currentWord.trans.join('; ')
-    return content
+    return this.translationVisible ? this.currentWord.trans.join('; ') : '[显示翻译]'
   }
 
   getCurrentInputBarContent(input: string) {

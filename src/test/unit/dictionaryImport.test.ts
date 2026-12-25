@@ -315,6 +315,14 @@ test('PluginState 仅在启动回退时重置并持久化章节和单词进度',
       assert.strictEqual(fallbackState.order, 0)
       assert.strictEqual(fallbackSaved.chapter, 0)
       assert.strictEqual(fallbackSaved.order, 0)
+
+      assert.strictEqual(
+        normalState.getInitialTranslationBarContent(),
+        normalState.currentWord.trans.join('; '),
+        '默认应显示当前单词的中文翻译',
+      )
+      normalState.toggleTranslation()
+      assert.strictEqual(normalState.getInitialTranslationBarContent(), '[显示翻译]', '隐藏后应显示切换提示')
     } finally {
       moduleLoader._load = originalLoad
     }

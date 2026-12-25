@@ -15,6 +15,8 @@ const PREV_WORD_COMMAND = 'qwerty-learner-plus.prevWord'
 const NEXT_WORD_COMMAND = 'qwerty-learner-plus.nextWord'
 const TOGGLE_TRANSLATION_COMMAND = 'qwerty-learner-plus.toggleTranslation'
 const TOGGLE_DIC_NAME_COMMAND = 'qwerty-learner-plus.toggleDicName'
+const TOGGLE_PRACTICE_TEXT_COMMAND = 'qwerty-learner-plus.togglePracticeText'
+const PRACTICE_RUNNING_CONTEXT = 'qwertyLearnerPracticeRunning'
 
 type DictionaryPickItem = vscode.QuickPickItem & {
   action?: 'import'
@@ -37,10 +39,11 @@ export function activate(context: vscode.ExtensionContext) {
 
   const practiceView = new EditorPracticeView()
   editorPracticeView = practiceView
+  void vscode.commands.executeCommand('setContext', PRACTICE_RUNNING_CONTEXT, false)
 
   vscode.workspace.onDidChangeTextDocument((e) => {
     practiceView.noteDocumentChange(e.document)
-    if (practiceView.isInternalEdit || !pluginState.isStart) {
+    if (practiceView.isInternalEdit || !pluginState.isStart || practiceView.isHidden) {
       return
     }
 
@@ -146,6 +149,7 @@ export function activate(context: vscode.ExtensionContext) {
           vscode.window.showWarningMessage('请先打开一个文本编辑器，再开始打字练习。')
           return
         }
+        void vscode.commands.executeCommand('setContext', PRACTICE_RUNNING_CONTEXT, pluginState.isStart)
         if (pluginState.isStart) {
           initializePractice()
           if (pluginState.readOnlyMode) {
@@ -188,6 +192,16 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand(TOGGLE_DIC_NAME_COMMAND, () => {
         pluginState.toggleDictName()
         renderPractice()
+      }),
+      vscode.commands.registerCommand(TOGGLE_PRACTICE_TEXT_COMMAND, () => {
+        if (!pluginState.isStart) {
+          return
+        }
+        const hidden = !practiceView.isHidden
+        practiceView.setHidden(hidden)
+        if (!hidden) {
+          renderPractice()
+        }
       }),
       vscode.commands.registerCommand(PREV_WORD_COMMAND, () => {
         pluginState.prevWord()
@@ -363,7 +377,7 @@ export function activate(context: vscode.ExtensionContext) {
         word: pluginState.getInitialWordBarContent(),
         input,
         phonetic: pluginState.getInitialPlayVoiceBarContent(),
-        translation: translation === '$(eye)' ? '[显示翻译]' : translation,
+        translation,
       },
       errorColor,
     )

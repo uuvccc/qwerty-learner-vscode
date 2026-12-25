@@ -17,16 +17,34 @@ export default class EditorPracticeView {
   private internalEdit = false
   private documentVersion = -1
   private savePendingUri: string | null = null
+  private hidden = false
 
   get isInternalEdit() {
     return this.internalEdit
+  }
+
+  get isHidden() {
+    return this.hidden
+  }
+
+  /** 临时隐藏练习文本（保留练习状态），hidden 为 false 时由调用方重新渲染 */
+  setHidden(hidden: boolean) {
+    if (this.hidden === hidden) {
+      return
+    }
+    this.hidden = hidden
+    if (hidden) {
+      void this.enqueue(async () => {
+        await this.applyPracticeText(null)
+      })
+    }
   }
 
   update(content: PracticeTextContent, errorColor?: string): Promise<void> {
     this.content = content
     this.errorColor = errorColor
     return this.enqueue(async () => {
-      if (this.savePendingUri || !this.content) {
+      if (this.savePendingUri || !this.content || this.hidden) {
         return
       }
       const editor = vscode.window.activeTextEditor
@@ -47,6 +65,7 @@ export default class EditorPracticeView {
     this.content = null
     this.errorColor = undefined
     this.savePendingUri = null
+    this.hidden = false
     return this.enqueue(async () => {
       await this.applyPracticeText(null)
       this.editor = null
@@ -59,6 +78,7 @@ export default class EditorPracticeView {
       this.internalEdit ||
       this.savePendingUri ||
       !this.content ||
+      this.hidden ||
       !this.editor ||
       !this.range ||
       event.textEditor !== this.editor ||
@@ -101,7 +121,7 @@ export default class EditorPracticeView {
   }
 
   beforeSave(document: vscode.TextDocument): Promise<readonly vscode.TextEdit[]> {
-    if (!this.content) {
+    if (!this.content || this.hidden) {
       return Promise.resolve([])
     }
     const uri = document.uri.toString()
@@ -130,7 +150,7 @@ export default class EditorPracticeView {
     }
     return this.enqueue(async () => {
       this.savePendingUri = null
-      if (!this.content) {
+      if (!this.content || this.hidden) {
         this.editor = null
         return
       }
