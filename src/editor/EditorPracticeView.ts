@@ -235,7 +235,9 @@ export default class EditorPracticeView {
     const current = this.range && this.formatted
       ? { offset: document.offsetAt(this.range.start), text: this.formatted.text }
       : null
-    const nextText = next?.text ?? ''
+    // VS Code 会把插入文本的换行统一成文档自身的 EOL，这里先归一化，避免长度与实际内容不一致
+    const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'
+    const nextText = next ? next.text.replace(/\n/g, eol) : ''
     const typedRange = this.resolvePendingRange(editor, current)
     const textUnchanged = current !== null && current.text === nextText
 
@@ -299,9 +301,9 @@ export default class EditorPracticeView {
 
     this.range = new vscode.Range(
       document.positionAt(editStart),
-      document.positionAt(editStart + next.text.length),
+      document.positionAt(editStart + nextText.length),
     )
-    this.formatted = next
+    this.formatted = { ...next, text: nextText }
     if (vscode.window.activeTextEditor === editor) {
       editor.selection = new vscode.Selection(this.range.end, this.range.end)
     }

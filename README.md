@@ -45,7 +45,7 @@ Known bug: when the user types quickly (especially pressing multiple keys at onc
 
 **Mac** `Control + Shift + Q`
 
-**Win** `Shift + Alt + Q`
+**Win** `Shift + Alt + Q` or `Control + Shift + Q`
 
 You can start it with the shortcut in any document. Once started, the extension blocks your input to the document; just focus on the word in the status bar.
 
