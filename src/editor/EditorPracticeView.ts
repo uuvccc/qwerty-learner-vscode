@@ -6,6 +6,11 @@ import {
   PracticeTextContent,
 } from './practiceText'
 
+export interface TypedInput {
+  range: vscode.Range
+  text: string
+}
+
 export default class EditorPracticeView {
   private editor: vscode.TextEditor | null = null
   private range: vscode.Range | null = null
@@ -15,7 +20,6 @@ export default class EditorPracticeView {
   private errorDecoration: vscode.TextEditorDecorationType | null = null
   private queue: Promise<void> = Promise.resolve()
   private internalEdit = false
-  private documentVersion = -1
   private savePendingUri: string | null = null
   private hidden = false
 
@@ -40,7 +44,7 @@ export default class EditorPracticeView {
     }
   }
 
-  update(content: PracticeTextContent, errorColor?: string): Promise<void> {
+  update(content: PracticeTextContent, errorColor?: string, typedInput?: TypedInput): Promise<void> {
     this.content = content
     this.errorColor = errorColor
     return this.enqueue(async () => {
@@ -57,10 +61,26 @@ export default class EditorPracticeView {
         await this.applyPracticeText(null)
       }
       this.editor = editor
-      await this.applyPracticeText(formatPracticeText(this.content))
+      await this.applyPracticeText(formatPracticeText(this.content), typedInput)
     })
   }
 
+  /** 仅删除用户误输入到文档中的字符（练习文本本身不变） */
+  discardTypedInput(typedInput: TypedInput): Promise<void> {
+    return this.enqueue(async () => {
+      const editor = this.editor
+      if (this.savePendingUri || !editor) {
+        return
+      }
+      const range = this.validTypedRange(editor.document, typedInput)
+      if (!range) {
+        return
+      }
+      if (await this.editDocument(editor, (builder) => builder.delete(range))) {
+        this.renderErrorDecoration()
+      }
+    })
+  }
   hide(): Promise<void> {
     this.content = null
     this.errorColor = undefined
@@ -69,44 +89,7 @@ export default class EditorPracticeView {
     return this.enqueue(async () => {
       await this.applyPracticeText(null)
       this.editor = null
-      this.documentVersion = -1
     })
-  }
-
-  handleSelectionChange(event: vscode.TextEditorSelectionChangeEvent): Promise<void> {
-    if (
-      this.internalEdit ||
-      this.savePendingUri ||
-      !this.content ||
-      this.hidden ||
-      !this.editor ||
-      !this.range ||
-      event.textEditor !== this.editor ||
-      this.range.contains(event.selections[0].active)
-    ) {
-      return Promise.resolve()
-    }
-
-    // 文档版本变化说明选区移动来自输入或编辑，而不是手动移动光标。
-    if (event.textEditor.document.version !== this.documentVersion) {
-      this.documentVersion = event.textEditor.document.version
-      return Promise.resolve()
-    }
-
-    return this.enqueue(async () => {
-      if (vscode.window.activeTextEditor !== event.textEditor || !this.content) {
-        return
-      }
-      await this.applyPracticeText(null)
-      this.editor = event.textEditor
-      await this.applyPracticeText(formatPracticeText(this.content))
-    })
-  }
-
-  noteDocumentChange(document: vscode.TextDocument) {
-    if (this.editor && this.editor.document.uri.toString() === document.uri.toString()) {
-      this.documentVersion = document.version
-    }
   }
 
   containsDocument(document: vscode.TextDocument) {
@@ -175,44 +158,90 @@ export default class EditorPracticeView {
         }
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error)
-        vscode.window.showErrorMessage(`更新编辑器练习文本失败：${message}`)
+        console.error('[qwerty-learner-plus] 更新编辑器练习文本失败', error)
       })
     return this.queue
   }
 
-  private async applyPracticeText(next: FormattedPracticeText | null) {
+  /** 把一次文本变更和“删除误输入字符”合并到同一个编辑器编辑中，避免并发编辑被 VS Code 拒绝 */
+  private editDocument(editor: vscode.TextEditor, plan: (builder: vscode.TextEditorEdit) => void): Promise<boolean> {
+    return Promise.resolve(
+      editor.edit(plan, { undoStopBefore: false, undoStopAfter: false }),
+    ).then(
+      (applied) => applied,
+      () => false,
+    )
+  }
+
+  /** 偶发的编辑拒绝重试一次，仍失败则等下一次按键重新渲染 */
+  private async editWithRetry(editor: vscode.TextEditor, plan: (builder: vscode.TextEditorEdit) => void) {
+    if (await this.editDocument(editor, plan)) {
+      return true
+    }
+    return this.editDocument(editor, plan)
+  }
+
+  private validTypedRange(document: vscode.TextDocument, typedInput: TypedInput) {
+    const range = typedInput.range
+    if (range.isEmpty || range.end.line >= document.lineCount) {
+      return undefined
+    }
+    try {
+      return document.getText(range) === typedInput.text ? range : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  private async applyPracticeText(next: FormattedPracticeText | null, typedInput?: TypedInput) {
     this.clearErrorDecoration()
-    if (!this.editor) {
+    const editor = this.editor
+    if (!editor) {
       this.range = null
       this.formatted = null
       return
     }
 
-    const editor = this.editor
     const document = editor.document
     const current = this.range && this.formatted
       ? { offset: document.offsetAt(this.range.start), text: this.formatted.text }
       : null
-    const insertionOffset = document.offsetAt(editor.selection.active)
     const nextText = next?.text ?? ''
-    if (current && current.text === nextText) {
+    const typedRange = typedInput ? this.validTypedRange(document, typedInput) : undefined
+    const textUnchanged = current !== null && current.text === nextText
+
+    if (textUnchanged && !typedRange) {
       this.renderErrorDecoration()
       return
     }
 
+    const insertionOffset = document.offsetAt(editor.selection.active)
     const textEdit = createPracticeTextEdit(insertionOffset, current, nextText)
     const editRange = new vscode.Range(
       document.positionAt(textEdit.offset),
       document.positionAt(textEdit.offset + textEdit.length),
     )
-    const edit = new vscode.WorkspaceEdit()
-    edit.replace(document.uri, editRange, nextText)
-    if (!await vscode.workspace.applyEdit(edit)) {
-      throw new Error('VS Code 拒绝了文本编辑')
+    const writesText = !textUnchanged
+
+    const applied = await this.editWithRetry(editor, (builder) => {
+      if (typedRange) {
+        builder.delete(typedRange)
+      }
+      if (!writesText) {
+        return
+      }
+      if (textEdit.length > 0) {
+        builder.replace(editRange, nextText)
+      } else if (nextText) {
+        builder.insert(editRange.start, nextText)
+      }
+    })
+
+    if (!applied || !writesText) {
+      this.renderErrorDecoration()
+      return
     }
 
-    this.documentVersion = document.version
     if (!next) {
       this.range = null
       this.formatted = null

@@ -5,7 +5,7 @@ import { getConfig } from './utils'
 import { soundPlayer } from './sound'
 import { voicePlayer } from './resource/voice'
 import PluginState from './utils/PluginState'
-import EditorPracticeView from './editor/EditorPracticeView'
+import EditorPracticeView, { TypedInput } from './editor/EditorPracticeView'
 import { CustomDictionaryStore } from './dictionaries/CustomDictionaryStore'
 import { DictionaryCatalog } from './dictionaries/DictionaryCatalog'
 import { parseDictionary } from './dictionaries/parser'
@@ -42,7 +42,6 @@ export function activate(context: vscode.ExtensionContext) {
   void vscode.commands.executeCommand('setContext', PRACTICE_RUNNING_CONTEXT, false)
 
   vscode.workspace.onDidChangeTextDocument((e) => {
-    practiceView.noteDocumentChange(e.document)
     if (practiceView.isInternalEdit || !pluginState.isStart || practiceView.isHidden) {
       return
     }
@@ -62,12 +61,13 @@ export function activate(context: vscode.ExtensionContext) {
     if (text === '' || text.includes('\n') || rangeLength > 1) {
       return
     }
-    // 删除用户输入的字符（自动闭合引号/括号时可能一次插入多个字符，需全部删除）
-    const newRange = new vscode.Range(range.start, new vscode.Position(range.start.line, range.start.character + text.length))
-    const editAction = new vscode.WorkspaceEdit()
-    editAction.delete(uri, newRange)
-    vscode.workspace.applyEdit(editAction)
+    // 自动闭合引号/括号时可能一次插入多个字符，需要一起删除
+    const typedInput: TypedInput = {
+      range: new vscode.Range(range.start, new vscode.Position(range.start.line, range.start.character + text.length)),
+      text,
+    }
     if (pluginState.hasWrong) {
+      void practiceView.discardTypedInput(typedInput)
       return
     }
     soundPlayer('click')
@@ -78,9 +78,9 @@ export function activate(context: vscode.ExtensionContext) {
       // 用户完成单词输入
       soundPlayer('success')
       pluginState.finishWord()
-      initializePractice()
+      initializePractice(typedInput)
     } else if (compareResult >= 0) {
-      renderPractice(inputContent, pluginState.highlightWrongColor)
+      renderPractice(inputContent, pluginState.highlightWrongColor, typedInput)
       pluginState.wrongInput()
       soundPlayer('wrong')
       setTimeout(() => {
@@ -88,7 +88,7 @@ export function activate(context: vscode.ExtensionContext) {
         initializePractice()
       }, pluginState.highlightWrongDelay)
     } else {
-      renderPractice(inputContent)
+      renderPractice(inputContent, undefined, typedInput)
     }
   })
 
@@ -113,12 +113,6 @@ export function activate(context: vscode.ExtensionContext) {
       return
     }
     renderPractice()
-  })
-
-  vscode.window.onDidChangeTextEditorSelection((event) => {
-    if (pluginState.isStart) {
-      void practiceView.handleSelectionChange(event)
-    }
   })
 
   vscode.workspace.onWillSaveTextDocument((event) => {
@@ -363,11 +357,11 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
 
-  function initializePractice() {
-    renderPractice()
+  function initializePractice(typedInput?: TypedInput) {
+    renderPractice(pluginState.getInitialInputBarContent(), undefined, typedInput)
     playVoice()
   }
-  function renderPractice(input = pluginState.getInitialInputBarContent(), errorColor?: string) {
+  function renderPractice(input = pluginState.getInitialInputBarContent(), errorColor?: string, typedInput?: TypedInput) {
     if (!pluginState.isStart) {
       return
     }
@@ -380,6 +374,7 @@ export function activate(context: vscode.ExtensionContext) {
         translation,
       },
       errorColor,
+      typedInput,
     )
   }
   function playVoice() {
