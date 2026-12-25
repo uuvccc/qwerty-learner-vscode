@@ -22,6 +22,8 @@ export default class EditorPracticeView {
   private internalEdit = false
   private savePendingUri: string | null = null
   private hidden = false
+  private pendingTyped = ''
+  private lastTyped: TypedInput | null = null
 
   get isInternalEdit() {
     return this.internalEdit
@@ -47,6 +49,7 @@ export default class EditorPracticeView {
   update(content: PracticeTextContent, errorColor?: string, typedInput?: TypedInput): Promise<void> {
     this.content = content
     this.errorColor = errorColor
+    this.trackTypedInput(typedInput)
     return this.enqueue(async () => {
       if (this.savePendingUri || !this.content || this.hidden) {
         return
@@ -61,31 +64,28 @@ export default class EditorPracticeView {
         await this.applyPracticeText(null)
       }
       this.editor = editor
-      await this.applyPracticeText(formatPracticeText(this.content), typedInput)
+      await this.applyPracticeText(formatPracticeText(this.content))
     })
   }
 
   /** 仅删除用户误输入到文档中的字符（练习文本本身不变） */
   discardTypedInput(typedInput: TypedInput): Promise<void> {
+    this.trackTypedInput(typedInput)
     return this.enqueue(async () => {
-      const editor = this.editor
-      if (this.savePendingUri || !editor) {
+      if (this.savePendingUri || !this.editor) {
         return
       }
-      const range = this.validTypedRange(editor.document, typedInput)
-      if (!range) {
-        return
-      }
-      if (await this.editDocument(editor, (builder) => builder.delete(range))) {
-        this.renderErrorDecoration()
-      }
+      await this.applyPracticeText(this.formatted)
     })
   }
+
   hide(): Promise<void> {
     this.content = null
     this.errorColor = undefined
     this.savePendingUri = null
     this.hidden = false
+    this.pendingTyped = ''
+    this.lastTyped = null
     return this.enqueue(async () => {
       await this.applyPracticeText(null)
       this.editor = null
@@ -181,19 +181,48 @@ export default class EditorPracticeView {
     return this.editDocument(editor, plan)
   }
 
-  private validTypedRange(document: vscode.TextDocument, typedInput: TypedInput) {
-    const range = typedInput.range
-    if (range.isEmpty || range.end.line >= document.lineCount) {
-      return undefined
+  private trackTypedInput(typedInput?: TypedInput) {
+    if (!typedInput) {
+      return
     }
-    try {
-      return document.getText(range) === typedInput.text ? range : undefined
-    } catch {
-      return undefined
-    }
+    this.pendingTyped += typedInput.text
+    this.lastTyped = typedInput
   }
 
-  private async applyPracticeText(next: FormattedPracticeText | null, typedInput?: TypedInput) {
+  /**
+   * 计算仍需从文档中删除的误输入字符。
+   * 优先按“练习文本末尾 + 累计输入”定位，避免快速输入时旧范围失效后字符残留。
+   */
+  private resolvePendingRange(editor: vscode.TextEditor, current: { offset: number; text: string } | null) {
+    const pending = this.pendingTyped
+    if (!pending || pending.includes('\n')) {
+      return undefined
+    }
+    const document = editor.document
+    const start = current ? current.offset + current.text.length : document.offsetAt(editor.selection.active)
+    try {
+      const range = new vscode.Range(document.positionAt(start), document.positionAt(start + pending.length))
+      if (!range.isEmpty && document.getText(range) === pending) {
+        return range
+      }
+    } catch {
+      // 偏移越界时退回到记录的原始位置
+    }
+
+    const last = this.lastTyped
+    if (last) {
+      try {
+        if (!last.range.isEmpty && document.getText(last.range) === last.text) {
+          return last.range
+        }
+      } catch {
+        // 忽略失效范围
+      }
+    }
+    return undefined
+  }
+
+  private async applyPracticeText(next: FormattedPracticeText | null) {
     this.clearErrorDecoration()
     const editor = this.editor
     if (!editor) {
@@ -207,37 +236,57 @@ export default class EditorPracticeView {
       ? { offset: document.offsetAt(this.range.start), text: this.formatted.text }
       : null
     const nextText = next?.text ?? ''
-    const typedRange = typedInput ? this.validTypedRange(document, typedInput) : undefined
+    const typedRange = this.resolvePendingRange(editor, current)
     const textUnchanged = current !== null && current.text === nextText
 
     if (textUnchanged && !typedRange) {
+      this.pendingTyped = ''
+      this.lastTyped = null
       this.renderErrorDecoration()
       return
     }
 
     const insertionOffset = document.offsetAt(editor.selection.active)
     const textEdit = createPracticeTextEdit(insertionOffset, current, nextText)
-    const editRange = new vscode.Range(
-      document.positionAt(textEdit.offset),
-      document.positionAt(textEdit.offset + textEdit.length),
-    )
+    let editStart = textEdit.offset
+    let editEnd = textEdit.offset + textEdit.length
+    let separateTypedRange = typedRange
+    if (typedRange) {
+      const typedStart = document.offsetAt(typedRange.start)
+      const typedEnd = document.offsetAt(typedRange.end)
+      // 误输入落在练习文本内部时，合并成一个替换区间，避免重叠编辑被拒绝
+      if (typedStart < editEnd && typedEnd > editStart) {
+        editStart = Math.min(editStart, typedStart)
+        editEnd = Math.max(editEnd, typedEnd)
+        separateTypedRange = undefined
+      }
+    }
+    const editRange = new vscode.Range(document.positionAt(editStart), document.positionAt(editEnd))
     const writesText = !textUnchanged
 
     const applied = await this.editWithRetry(editor, (builder) => {
-      if (typedRange) {
-        builder.delete(typedRange)
+      if (separateTypedRange) {
+        builder.delete(separateTypedRange)
       }
       if (!writesText) {
         return
       }
-      if (textEdit.length > 0) {
+      if (editEnd > editStart) {
         builder.replace(editRange, nextText)
       } else if (nextText) {
         builder.insert(editRange.start, nextText)
       }
     })
 
-    if (!applied || !writesText) {
+    if (!applied) {
+      this.renderErrorDecoration()
+      return
+    }
+
+    this.pendingTyped = ''
+    this.lastTyped = null
+
+    if (!writesText) {
       this.renderErrorDecoration()
       return
     }
@@ -249,8 +298,8 @@ export default class EditorPracticeView {
     }
 
     this.range = new vscode.Range(
-      document.positionAt(textEdit.offset),
-      document.positionAt(textEdit.offset + next.text.length),
+      document.positionAt(editStart),
+      document.positionAt(editStart + next.text.length),
     )
     this.formatted = next
     if (vscode.window.activeTextEditor === editor) {

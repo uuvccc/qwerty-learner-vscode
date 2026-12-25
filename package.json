@@ -2,7 +2,7 @@
   "name": "qwerty-learner-plus",
   "displayName": "Qwerty Learner Plus",
   "description": "为 Coder 设计的单词记忆与英语肌肉记忆锻炼软件 摸🐟版",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "publisher": "kaiyi",
   "icon": "docs/logo.png",
   "engines": {
@@ -107,13 +107,6 @@
       }
     ],
     "menus": {
-      "editor/context": [
-        {
-          "command": "qwerty-learner-plus.togglePracticeText",
-          "when": "qwertyLearnerPracticeRunning",
-          "group": "z_commands"
-        }
-      ],
       "editor/title": [
         {
           "command": "qwerty-learner-plus.prevWord",
@@ -147,13 +140,18 @@
         "command": "qwerty-learner-plus.start",
         "key": "shift+alt+q",
         "mac": "ctrl+shift+q",
-        "when": "editorTextFocus"
+        "when": "!inputFocus"
       },
       {
         "command": "qwerty-learner-plus.toggleChapterCycleMode",
         "key": "shift+alt+c",
         "mac": "ctrl+shift+c",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "qwerty-learner-plus.togglePracticeText",
+        "key": "escape",
+        "when": "qwertyLearnerPracticeRunning && editorTextFocus"
       }
     ],
     "configuration": {
