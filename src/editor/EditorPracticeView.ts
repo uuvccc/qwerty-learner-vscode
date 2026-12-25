@@ -222,6 +222,33 @@ export default class EditorPracticeView {
     return undefined
   }
 
+  /** 从文档读取当前练习文本的真实内容，避免记录长度与实际内容不一致 */
+  private readCurrentBlock(document: vscode.TextDocument) {
+    if (!this.range) {
+      return null
+    }
+    try {
+      const text = document.getText(this.range)
+      return text ? { offset: document.offsetAt(this.range.start), text } : null
+    } catch {
+      return null
+    }
+  }
+
+  private mergeIntervals(intervals: Array<[number, number]>) {
+    const sorted = intervals.slice().sort((a, b) => a[0] - b[0])
+    const merged: Array<[number, number]> = []
+    for (const interval of sorted) {
+      const last = merged[merged.length - 1]
+      if (last && interval[0] <= last[1]) {
+        last[1] = Math.max(last[1], interval[1])
+      } else {
+        merged.push([interval[0], interval[1]])
+      }
+    }
+    return merged
+  }
+
   private async applyPracticeText(next: FormattedPracticeText | null) {
     this.clearErrorDecoration()
     const editor = this.editor
@@ -232,51 +259,61 @@ export default class EditorPracticeView {
     }
 
     const document = editor.document
-    const current = this.range && this.formatted
-      ? { offset: document.offsetAt(this.range.start), text: this.formatted.text }
-      : null
+    const current = this.readCurrentBlock(document)
     // VS Code 会把插入文本的换行统一成文档自身的 EOL，这里先归一化，避免长度与实际内容不一致
     const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'
     const nextText = next ? next.text.replace(/\n/g, eol) : ''
-    const typedRange = this.resolvePendingRange(editor, current)
-    const textUnchanged = current !== null && current.text === nextText
+    const writesText = current === null || current.text !== nextText
 
-    if (textUnchanged && !typedRange) {
-      this.pendingTyped = ''
-      this.lastTyped = null
+    const textEdit = createPracticeTextEdit(document.offsetAt(editor.selection.active), current, nextText)
+    let editStart = textEdit.offset
+    let editEnd = textEdit.offset + textEdit.length
+
+    const removals: Array<[number, number]> = []
+    const typedRange = this.resolvePendingRange(editor, current)
+    if (typedRange) {
+      removals.push([document.offsetAt(typedRange.start), document.offsetAt(typedRange.end)])
+    }
+    let caretRegionUsed = false
+    if (current && this.pendingTyped) {
+      // 光标紧跟在练习文本之后时，光标前的内容就是刚敲进的字符
+      const blockEnd = current.offset + current.text.length
+      const caret = document.offsetAt(editor.selection.active)
+      if (caret > blockEnd && caret - blockEnd <= 16) {
+        const gap = document.getText(new vscode.Range(document.positionAt(blockEnd), document.positionAt(caret)))
+        if (gap && !gap.includes('\n')) {
+          removals.push([blockEnd, caret])
+          caretRegionUsed = true
+        }
+      }
+    }
+
+    // 落在练习文本内部的误输入需要合并进替换区间，避免重叠编辑被拒绝
+    const inner = removals.filter(([start, end]) => start < editEnd && end > editStart)
+    if (inner.length > 0) {
+      editStart = Math.min(editStart, ...inner.map(([start]) => start))
+      editEnd = Math.max(editEnd, ...inner.map(([, end]) => end))
+      inner.forEach((interval) => removals.splice(removals.indexOf(interval), 1))
+    }
+
+    if (!writesText && removals.length === 0) {
       this.renderErrorDecoration()
       return
     }
 
-    const insertionOffset = document.offsetAt(editor.selection.active)
-    const textEdit = createPracticeTextEdit(insertionOffset, current, nextText)
-    let editStart = textEdit.offset
-    let editEnd = textEdit.offset + textEdit.length
-    let separateTypedRange = typedRange
-    if (typedRange) {
-      const typedStart = document.offsetAt(typedRange.start)
-      const typedEnd = document.offsetAt(typedRange.end)
-      // 误输入落在练习文本内部时，合并成一个替换区间，避免重叠编辑被拒绝
-      if (typedStart < editEnd && typedEnd > editStart) {
-        editStart = Math.min(editStart, typedStart)
-        editEnd = Math.max(editEnd, typedEnd)
-        separateTypedRange = undefined
-      }
-    }
-    const editRange = new vscode.Range(document.positionAt(editStart), document.positionAt(editEnd))
-    const writesText = !textUnchanged
+    const deleteRanges = this.mergeIntervals(removals).map(
+      ([start, end]) => new vscode.Range(document.positionAt(start), document.positionAt(end)),
+    )
 
     const applied = await this.editWithRetry(editor, (builder) => {
-      if (separateTypedRange) {
-        builder.delete(separateTypedRange)
-      }
+      deleteRanges.forEach((range) => builder.delete(range))
       if (!writesText) {
         return
       }
       if (editEnd > editStart) {
-        builder.replace(editRange, nextText)
+        builder.replace(new vscode.Range(document.positionAt(editStart), document.positionAt(editEnd)), nextText)
       } else if (nextText) {
-        builder.insert(editRange.start, nextText)
+        builder.insert(document.positionAt(editStart), nextText)
       }
     })
 
@@ -285,8 +322,10 @@ export default class EditorPracticeView {
       return
     }
 
-    this.pendingTyped = ''
-    this.lastTyped = null
+    if (typedRange || caretRegionUsed || !this.pendingTyped) {
+      this.pendingTyped = ''
+      this.lastTyped = null
+    }
 
     if (!writesText) {
       this.renderErrorDecoration()
