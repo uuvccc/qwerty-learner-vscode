@@ -1,9 +1,12 @@
 import { DictionaryResource } from '@/typings'
 import { VoiceType } from './../typings/index'
-import { compareWord, getConfig } from '.'
+import { compareWord, getConfig, shuffleBySeed } from '.'
 import * as vscode from 'vscode'
 import { Word } from '@/typings'
 import { DictionaryCatalog } from '../dictionaries/DictionaryCatalog'
+
+// 词典随机重排的种子按键存储，保证重排后的顺序在重启后依然生效
+const SHUFFLE_SEED_PREFIX = 'shuffleSeed:'
 
 export default class PluginState {
   private _globalState: vscode.Memento
@@ -48,7 +51,7 @@ export default class PluginState {
     const initialDictionary = this.catalog.loadWithFallback(savedDictKey)
     this._dictKey = initialDictionary.dict.id
     this.dict = initialDictionary.dict
-    this.dictWords = initialDictionary.words
+    this.dictWords = this.arrangeWords(initialDictionary.words, this._dictKey)
     this._order = globalState.get('order', 0)
     this._chapter = globalState.get('chapter', 0)
     if (initialDictionary.fellBack) {
@@ -109,8 +112,24 @@ export default class PluginState {
     this.chapter = 0
     this._dictKey = value
     this.dict = loaded.dict
-    this.dictWords = loaded.words
+    this.dictWords = this.arrangeWords(loaded.words, value)
     this._globalState.update('dictKey', this._dictKey)
+  }
+
+  /** 读取词典保存的重排种子，存在时按种子打乱词序，重排结果在重启后保持一致 */
+  private arrangeWords(words: Word[], dictKey: string): Word[] {
+    const seed = this._globalState.get<number>(`${SHUFFLE_SEED_PREFIX}${dictKey}`)
+    return typeof seed === 'number' ? shuffleBySeed(words, seed) : words
+  }
+
+  /** 重新随机打乱当前词典的词序，并回到第一章开头重新练习 */
+  shuffleDictionary() {
+    const seed = Math.floor(Math.random() * 0x100000000)
+    this._globalState.update(`${SHUFFLE_SEED_PREFIX}${this._dictKey}`, seed)
+    const loaded = this.catalog.load(this._dictKey)
+    this.dictWords = this.arrangeWords(loaded.words, this._dictKey)
+    this._wordList = { wordList: [], chapter: 0, dictKey: this._dictKey }
+    this.chapter = 0
   }
 
   get wordExerciseTime(): number {

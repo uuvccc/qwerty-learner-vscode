@@ -65,6 +65,7 @@ Open the VSCode command palette and filter by the "Qwerty" prefix to find the ex
 - Toggle Word Visibility — toggle whether the word is shown (dictation mode)
 - Toggle Read Only Mode — toggle read-only mode
 - Toggle Chapter Cycle Mode — chapter cycle mode
+- Shuffle Word Order — randomly reorder the words of the current dictionary and restart from the first chapter
 
 Command palette shortcut  
 Mac: `cmd + shift + p`  

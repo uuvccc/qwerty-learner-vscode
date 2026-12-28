@@ -2,7 +2,7 @@
   "name": "qwerty-learner-plus",
   "displayName": "Qwerty Learner Plus",
   "description": "为 Coder 设计的单词记忆与英语肌肉记忆锻炼软件 摸🐟版",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "publisher": "kaiyi",
   "icon": "docs/logo.png",
   "engines": {
@@ -44,6 +44,7 @@
     "onCommand:qwerty-learner-plus.changeChapter",
     "onCommand:qwerty-learner-plus.changeDict",
     "onCommand:qwerty-learner-plus.importDictionary",
+    "onCommand:qwerty-learner-plus.shuffleDictionary",
     "onCommand:qwerty-learner-plus.toggleChapterCycle",
     "onCommand:qwerty-learner-plus.checkUpdates"
   ],
@@ -64,6 +65,10 @@
       {
         "command": "qwerty-learner-plus.importDictionary",
         "title": "Qwerty Learner Plus: Import Dictionary"
+      },
+      {
+        "command": "qwerty-learner-plus.shuffleDictionary",
+        "title": "Qwerty Learner Plus: 重排单词顺序（随机）"
       },
       {
         "command": "qwerty-learner-plus.checkUpdates",

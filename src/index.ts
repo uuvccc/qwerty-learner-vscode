@@ -17,6 +17,7 @@ const NEXT_WORD_COMMAND = 'qwerty-learner-plus.nextWord'
 const TOGGLE_TRANSLATION_COMMAND = 'qwerty-learner-plus.toggleTranslation'
 const TOGGLE_DIC_NAME_COMMAND = 'qwerty-learner-plus.toggleDicName'
 const TOGGLE_PRACTICE_TEXT_COMMAND = 'qwerty-learner-plus.togglePracticeText'
+const SHUFFLE_DICT_COMMAND = 'qwerty-learner-plus.shuffleDictionary'
 const PRACTICE_RUNNING_CONTEXT = 'qwertyLearnerPracticeRunning'
 
 type DictionaryPickItem = vscode.QuickPickItem & {
@@ -170,6 +171,13 @@ export function activate(context: vscode.ExtensionContext) {
       }),
       vscode.commands.registerCommand('qwerty-learner-plus.changeDict', showDictionaryPicker),
       vscode.commands.registerCommand('qwerty-learner-plus.importDictionary', importDictionary),
+      vscode.commands.registerCommand(SHUFFLE_DICT_COMMAND, () => {
+        pluginState.shuffleDictionary()
+        if (pluginState.isStart) {
+          initializePractice()
+        }
+        vscode.window.showInformationMessage(`已重新随机「${pluginState.dict.name}」的单词顺序，并从第一章开始练习。`)
+      }),
       vscode.commands.registerCommand('qwerty-learner-plus.toggleWordVisibility', () => {
         pluginState.wordVisibility = !pluginState.wordVisibility
         initializePractice()
@@ -226,7 +234,7 @@ export function activate(context: vscode.ExtensionContext) {
           const actions = new vscode.MarkdownString(
             `[上一词](command:${PREV_WORD_COMMAND})  |  [播放发音](command:${PLAY_VOICE_COMMAND})  |  ` +
               `[下一词](command:${NEXT_WORD_COMMAND})\n\n[显示/隐藏翻译](command:${TOGGLE_TRANSLATION_COMMAND})  |  ` +
-              `[显示/隐藏词典名](command:${TOGGLE_DIC_NAME_COMMAND})`,
+              `[显示/隐藏词典名](command:${TOGGLE_DIC_NAME_COMMAND})  |  [重排单词顺序](command:${SHUFFLE_DICT_COMMAND})`,
           )
           actions.isTrusted = true
           return new vscode.Hover(actions, hoverRange)
