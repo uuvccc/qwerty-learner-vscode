@@ -2,7 +2,7 @@
   "name": "qwerty-learner-plus",
   "displayName": "Qwerty Learner Plus",
   "description": "为 Coder 设计的单词记忆与英语肌肉记忆锻炼软件 摸🐟版",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "publisher": "kaiyi",
   "icon": "docs/logo.png",
   "engines": {
@@ -44,7 +44,8 @@
     "onCommand:qwerty-learner-plus.changeChapter",
     "onCommand:qwerty-learner-plus.changeDict",
     "onCommand:qwerty-learner-plus.importDictionary",
-    "onCommand:qwerty-learner-plus.toggleChapterCycle"
+    "onCommand:qwerty-learner-plus.toggleChapterCycle",
+    "onCommand:qwerty-learner-plus.checkUpdates"
   ],
   "contributes": {
     "commands": [
@@ -63,6 +64,10 @@
       {
         "command": "qwerty-learner-plus.importDictionary",
         "title": "Qwerty Learner Plus: Import Dictionary"
+      },
+      {
+        "command": "qwerty-learner-plus.checkUpdates",
+        "title": "Qwerty Learner Plus: 检查更新"
       },
       {
         "command": "qwerty-learner-plus.toggleWordVisibility",
@@ -229,6 +234,26 @@
           "type": "boolean",
           "default": false,
           "description": "是否章节内单词顺序随机"
+        },
+        "qwerty-learner-plus.autoUpdate": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "notify",
+            "off"
+          ],
+          "enumDescriptions": [
+            "发现新版本时自动下载并安装，安装完成后提示重新加载窗口",
+            "发现新版本时弹窗提示，由你决定是否更新",
+            "不自动检查更新（仍可通过“检查更新”命令手动检查）"
+          ],
+          "default": "notify",
+          "markdownDescription": "是否自动检查 GitHub Releases 上的插件更新。每天最多检查一次，发现新版本会下载 `.vsix` 并安装。"
+        },
+        "qwerty-learner-plus.updateProxy": {
+          "type": "string",
+          "default": "https://gh-proxy.com/",
+          "markdownDescription": "直连 GitHub 失败时使用的代理前缀，多个用英文逗号分隔，留空表示不使用代理。代理会把原始地址拼在前缀之后，例如 `https://gh-proxy.com/https://api.github.com/...`。"
         }
       }
     }

@@ -9,6 +9,7 @@ import EditorPracticeView, { TypedInput } from './editor/EditorPracticeView'
 import { CustomDictionaryStore } from './dictionaries/CustomDictionaryStore'
 import { DictionaryCatalog } from './dictionaries/DictionaryCatalog'
 import { parseDictionary } from './dictionaries/parser'
+import Updater from './update/Updater'
 
 const PLAY_VOICE_COMMAND = 'qwerty-learner-plus.playVoice'
 const PREV_WORD_COMMAND = 'qwerty-learner-plus.prevWord'
@@ -39,6 +40,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   const practiceView = new EditorPracticeView()
   editorPracticeView = practiceView
+  const updater = new Updater(context)
   void vscode.commands.executeCommand('setContext', PRACTICE_RUNNING_CONTEXT, false)
 
   vscode.workspace.onDidChangeTextDocument((e) => {
@@ -135,6 +137,8 @@ export function activate(context: vscode.ExtensionContext) {
 
   // 注册 vscode commands
   context.subscriptions.push(
+    updater,
+    vscode.commands.registerCommand('qwerty-learner-plus.checkUpdates', () => updater.check(true)),
     ...[
       vscode.commands.registerCommand('qwerty-learner-plus.start', () => {
         pluginState.isStart = !pluginState.isStart
@@ -230,6 +234,8 @@ export function activate(context: vscode.ExtensionContext) {
       }),
     ],
   )
+
+  updater.scheduleAutoCheck()
 
   function errorMessage(error: unknown) {
     return error instanceof Error ? error.message : String(error)
