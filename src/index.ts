@@ -10,6 +10,7 @@ import { CustomDictionaryStore } from './dictionaries/CustomDictionaryStore'
 import { DictionaryCatalog } from './dictionaries/DictionaryCatalog'
 import { parseDictionary } from './dictionaries/parser'
 import Updater from './update/Updater'
+import { startReadOnlyInterval } from './utils/readOnlyInterval'
 
 const PLAY_VOICE_COMMAND = 'qwerty-learner-plus.playVoice'
 const PREV_WORD_COMMAND = 'qwerty-learner-plus.prevWord'
@@ -401,12 +402,10 @@ export function activate(context: vscode.ExtensionContext) {
   }
 
   function setUpReadOnlyInterval() {
-    if (!pluginState.readOnlyIntervalId) {
-      pluginState.readOnlyIntervalId = setInterval(() => {
-        pluginState.finishWord()
-        initializePractice()
-      }, pluginState.readOnlyInterval)
-    }
+    startReadOnlyInterval(pluginState, () => {
+      pluginState.finishWord()
+      initializePractice()
+    })
   }
   function removeReadOnlyInterval() {
     if (pluginState.readOnlyIntervalId) {
